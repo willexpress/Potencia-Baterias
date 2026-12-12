@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, useScroll, useTransform, AnimatePresence } from 'motion/react';
 import {
   MessageSquare,
@@ -28,7 +28,12 @@ import {
   Check,
   Timer,
   Battery,
+  Activity,
+  BarChart3,
+  Lock,
 } from 'lucide-react';
+import { trackEvent, sendHeartbeat } from './services/analytics';
+import { AnalyticsModal } from './components/AnalyticsModal';
 
 interface Option {
   value: string;
@@ -140,6 +145,8 @@ export default function App() {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
   const [selectedCity, setSelectedCity] = useState('');
   const [selectedCarModel, setSelectedCarModel] = useState('');
+  const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
+  const [onlineUsers, setOnlineUsers] = useState(1);
 
   const cityOptions = [
     { value: 'taguatinga', label: 'Taguatinga' },
@@ -275,6 +282,39 @@ export default function App() {
       setIsDarkMode(false);
       document.documentElement.classList.remove('dark');
     }
+
+    // 1. Track initial page view
+    trackEvent('page_view', 'Acesso à Página Principal', {
+      url: window.location.href,
+      referrer: document.referrer || 'direto',
+    }, 'page_view');
+
+    // 2. Real-time presence heartbeat (updates online count every 15s)
+    const runHeartbeat = async () => {
+      const activeCount = await sendHeartbeat();
+      setOnlineUsers(activeCount);
+    };
+    runHeartbeat();
+    const heartbeatTimer = setInterval(runHeartbeat, 15000);
+
+    // 3. Open dashboard via URL query (?metricas=1 or ?admin=analytics)
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('metricas') === '1' || params.get('admin') === 'analytics') {
+      setIsAnalyticsOpen(true);
+    }
+
+    // 4. Keyboard shortcut to toggle metrics panel: Shift + M
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.shiftKey && (e.key === 'M' || e.key === 'm')) {
+        setIsAnalyticsOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      clearInterval(heartbeatTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const toggleTheme = () => {
@@ -307,6 +347,7 @@ export default function App() {
       <a
         id="btn-floating-call"
         href="tel:61998250112"
+        onClick={() => trackEvent('call_floating', 'Ligação Botão Flutuante Emergência', {}, 'call')}
         aria-label="Ligar para socorro de baterias"
         className="fixed bottom-0 left-0 w-full z-[300] md:bottom-6 md:right-6 md:left-auto md:w-auto"
       >
@@ -381,6 +422,7 @@ export default function App() {
             <a
               id="btn-header-call"
               href="tel:61998250112"
+              onClick={() => trackEvent('call_header', 'Ligação Topo / Cabeçalho', {}, 'call')}
               className="flex items-center gap-2 text-white bg-green-600 px-6 py-2.5 rounded-full text-[10px] font-black uppercase tracking-widest hover:bg-white hover:text-green-600 transition-all duration-300 shadow-lg shadow-green-600/20 border border-transparent hover:border-green-600 hover-electric-green"
             >
               <Phone className="w-3.5 h-3.5" /> Deseja Pedir por Telefone? Ligue: 61998250112
@@ -443,6 +485,16 @@ export default function App() {
             </a>
           </div>
           <div className="mt-auto pb-24 text-center">
+            <button
+              onClick={() => {
+                setIsMenuOpen(false);
+                setIsAnalyticsOpen(true);
+              }}
+              className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-wider text-slate-500 dark:text-gray-400 hover:text-green-500 p-3 border border-slate-200 dark:border-white/10 rounded-2xl bg-white/50 dark:bg-neutral-900/50 cursor-pointer shadow-sm active:scale-95 transition-all"
+            >
+              <Lock className="w-3.5 h-3.5 text-amber-500" />
+              <span>Painel de Métricas (Restrito)</span>
+            </button>
           </div>
         </div>
       </div>
@@ -484,6 +536,7 @@ export default function App() {
                   href={defaultWhatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackEvent('whatsapp_hero', 'WhatsApp Botão Principal Hero', { city: selectedCity, model: selectedCarModel })}
                   className="bg-green-600 text-white px-10 py-5 rounded-lg font-black italic tracking-widest hover:bg-white hover:text-green-600 transition-all flex items-center gap-3 group shadow-lg shadow-green-600/20 hover-electric-green relative z-50"
                 >
                   WHATSAPP RÁPIDO{' '}
@@ -502,7 +555,10 @@ export default function App() {
               <CustomSelect
                 options={cityOptions}
                 value={selectedCity}
-                onChange={setSelectedCity}
+                onChange={(city) => {
+                  setSelectedCity(city);
+                  trackEvent('search_city_select', `Cidade Selecionada: ${city}`, { city }, 'search');
+                }}
                 placeholder="Selecione sua Cidade"
                 icon={MapPin}
               />
@@ -510,7 +566,10 @@ export default function App() {
               <CustomSelect
                 options={modelOptions}
                 value={selectedCarModel}
-                onChange={setSelectedCarModel}
+                onChange={(model) => {
+                  setSelectedCarModel(model);
+                  trackEvent('search_model_select', `Modelo Selecionado: ${model}`, { model }, 'search');
+                }}
                 placeholder="Modelo do Carro"
                 icon={Car}
               />
@@ -520,6 +579,7 @@ export default function App() {
                 href={getWhatsappLink()}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackEvent('whatsapp_search_widget', 'WhatsApp Cotação Filtro', { city: selectedCity, model: selectedCarModel }, 'search')}
                 className="flex items-center justify-center gap-2 bg-green-600 text-white font-black uppercase tracking-widest py-4 rounded-xl hover:bg-green-700 transition-all shadow-lg shadow-green-600/20 hover-electric-green"
               >
                 Confira os preços
@@ -593,6 +653,7 @@ export default function App() {
                     href={defaultWhatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => trackEvent('whatsapp_store_taguatinga', 'WhatsApp Loja Taguatinga (QND 35)')}
                     className="flex items-center justify-center gap-2 py-4 bg-green-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-green-700 transition-all shadow-lg shadow-green-600/20 hover-electric-green"
                   >
                     <MessageSquare className="w-3.5 h-3.5" /> WhatsApp
@@ -653,6 +714,7 @@ export default function App() {
                     href={defaultWhatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => trackEvent('whatsapp_store_taguatinga_norte', 'WhatsApp Loja Taguatinga Norte (QNH 11)')}
                     className="flex items-center justify-center gap-2 py-4 bg-green-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-green-700 transition-all shadow-lg shadow-green-600/20 hover-electric-green"
                   >
                     <MessageSquare className="w-3.5 h-3.5" /> WhatsApp
@@ -740,6 +802,7 @@ export default function App() {
               href={defaultWhatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => trackEvent('whatsapp_how_it_works', 'WhatsApp Seção Como Funciona (4 Passos)')}
               className="inline-flex items-center gap-3 bg-green-600 text-white px-10 py-5 rounded-lg font-black italic tracking-widest hover:bg-green-700 transition-all shadow-lg shadow-green-600/20 hover-electric-green"
             >
               <MessageSquare className="w-5 h-5" /> SOLICITAR AGORA
@@ -1052,6 +1115,7 @@ export default function App() {
               </p>
               <a
                 href="tel:61998250112"
+                onClick={() => trackEvent('call_footer', 'Ligação Rodapé', {}, 'call')}
                 className="hidden md:inline-flex items-center gap-2 text-white bg-green-600 px-6 py-3 rounded-full text-[10px] font-black uppercase tracking-widest hover:bg-white hover:text-green-600 transition-all shadow-lg shadow-green-600/20 hover-electric-green"
               >
                 <Phone className="w-3.5 h-3.5" /> Deseja Pedir por Telefone? Ligue: 61998250112
@@ -1077,6 +1141,7 @@ export default function App() {
                     href={defaultWhatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => trackEvent('whatsapp_footer', 'WhatsApp Rodapé')}
                     className="hover:text-white transition-colors"
                   >
                     WhatsApp Rápido
@@ -1103,11 +1168,64 @@ export default function App() {
               </div>
             </div>
           </div>
-          <div className="pt-12 border-t border-neutral-800 text-center text-[10px] text-neutral-500 font-black tracking-[0.3em] uppercase">
+
+          <div className="pt-8 border-t border-neutral-800 flex flex-col sm:flex-row items-center justify-between gap-4 text-[10px] text-neutral-500 font-black tracking-[0.2em] uppercase">
             <p>© 2024 POTENCIA DAS BATERIAS - OTIMIZADO PARA GOOGLE</p>
+
+            <button
+              onClick={() => setIsAnalyticsOpen(true)}
+              className="inline-flex items-center gap-2 sm:gap-2.5 bg-neutral-800/90 hover:bg-neutral-800 text-neutral-300 hover:text-white px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full border border-neutral-700 hover:border-green-500/50 transition-all cursor-pointer shadow-md group tracking-normal active:scale-95"
+              title="Abrir Painel de Métricas e Acessos (Acesso Restrito por Senha • Atalho: Shift + M)"
+            >
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
+              </span>
+              <span className="text-[11px] font-bold text-gray-300 normal-case">
+                {onlineUsers} {onlineUsers === 1 ? 'pessoa online' : 'pessoas online'}
+              </span>
+              <span className="text-neutral-600">•</span>
+              <span className="text-green-500 group-hover:underline text-[11px] font-black flex items-center gap-1.5">
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>Painel de Métricas</span>
+                <Lock className="w-3 h-3 text-amber-400" />
+              </span>
+            </button>
           </div>
         </div>
       </footer>
+
+      {/* Floating WhatsApp Quick Action Button */}
+      <aside aria-label="Atendimento rápido via WhatsApp" className="fixed bottom-6 right-5 sm:right-6 z-40 flex flex-col items-end gap-2">
+        <a
+          id="btn-floating-whatsapp"
+          href={defaultWhatsappUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => trackEvent('whatsapp_floating_bubble', 'WhatsApp Botão Flutuante Rápido', { city: selectedCity, model: selectedCarModel })}
+          className="group flex items-center gap-2.5 sm:gap-3 bg-green-500 hover:bg-green-600 text-white pl-3.5 sm:pl-4 pr-4 sm:pr-5 py-3 sm:py-3.5 rounded-full shadow-[0_10px_30px_rgba(34,197,94,0.45)] hover:shadow-[0_15px_35px_rgba(34,197,94,0.65)] transition-all duration-300 hover:scale-105 active:scale-95 border-2 border-white/20"
+          title="Fale Conosco pelo WhatsApp - Atendimento 24 Horas"
+        >
+          <div className="relative">
+            <MessageSquare className="w-5 h-5 sm:w-6 sm:h-6 fill-current text-white" />
+            <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-white"></span>
+            </span>
+          </div>
+          <div className="flex flex-col text-left leading-tight">
+            <span className="text-[9px] uppercase font-black tracking-wider text-green-100">Entrega Grátis DF</span>
+            <span className="text-xs sm:text-sm font-black tracking-wide">Pedir no WhatsApp</span>
+          </div>
+        </a>
+      </aside>
+
+      {/* Realtime Analytics Dashboard Modal */}
+      <AnalyticsModal
+        isOpen={isAnalyticsOpen}
+        onClose={() => setIsAnalyticsOpen(false)}
+        onlineCount={onlineUsers}
+      />
     </div>
   );
 }
